@@ -495,6 +495,28 @@ def _missing_inputs(c):
     return gaps
 
 
+_VALUE_WORDS = {"large", "big", "high", "high-value", "expensive", "valuable"}
+_REASON_FILLER_WORDS = {
+    "a", "an", "the", "this", "that", "it", "its", "is", "are", "was", "were",
+    "has", "have", "had", "just", "very", "so", "really", "quite", "extremely",
+    "simply", "because", "of", "and", "or", "here", "order", "cart", "basket",
+    "customer", "value", "total", "deserves", "second", "look",
+}
+
+
+def _is_value_only_reason(reason):
+    """True when a reason reduces to nothing but value-descriptor words and
+    filler once stopwords are stripped -- i.e. the cart's size is the only
+    thing actually being said, however it's phrased. A plain keyword regex
+    only catches reasons shaped like "very large cart"; a real sentence like
+    "this cart is just very large" or "the cart value is extremely high"
+    slips past a regex built that way, so this checks content words instead
+    of a fixed phrase shape."""
+    words = re.findall(r"[a-zA-Z-]+", (reason or "").lower())
+    content_words = [w for w in words if w not in _REASON_FILLER_WORDS]
+    return bool(content_words) and all(w in _VALUE_WORDS for w in content_words)
+
+
 def _escalation_problem(c, category, reason):
     """Policy 3.4: escalate only for a missing input, a policy conflict or an exceptional case,
     and never only because the cart value is high."""
@@ -502,8 +524,7 @@ def _escalation_problem(c, category, reason):
         return ("Policy 3.4: an escalation must name one of: missing input, policy conflict, exceptional case")
     if category == "missing input" and not _missing_inputs(c):
         return "Policy 3.4: no required input is missing for this cart"
-    if category == "exceptional case" and re.fullmatch(
-            r"\W*(very |a )?(large|big|high[- ]value|expensive|valuable)( cart| order| basket)?\W*", reason or "", re.I):
+    if category == "exceptional case" and _is_value_only_reason(reason):
         return "Policy 3.4: high value alone is not a reason for human review"
     return None
 
