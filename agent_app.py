@@ -235,14 +235,17 @@ st.write("")
 with st.sidebar:
     st.markdown("### ⚙️ Policy snapshot")
     day = pol["evaluation_day"]
+    # Two "$" amounts (money(...) calls) in this one string pair up as
+    # LaTeX math otherwise, which also breaks out of the surrounding HTML
+    # tags since unsafe_allow_html is on here.
     st.markdown(
-        f'<span class="chip">Replay: {"data end" if day is None else f"Day {day:g}"}</span>'
+        (f'<span class="chip">Replay: {"data end" if day is None else f"Day {day:g}"}</span>'
         f'<span class="chip">Day 1 → Day {pol["second_reminder_day"] or 5:g} → closes Day {pol["close_day"] or 7:g}</span>'
         f'<span class="chip">Cap {pol["incentive_cap_pct"] or 0:g}% of gross profit</span>'
         f'<span class="chip">Margin {100 - (pol["product_cost_pct"] or 0):g}%</span>'
         f'<span class="chip">Free shipping {money(pol["free_shipping_cost"] or 0)}</span>'
         f'<span class="chip">{pol["max_discount_pct"] or 0:g}% discount · returning only</span>'
-        f'<span class="chip">High value ≥ {money(HV)}</span>', unsafe_allow_html=True)
+        f'<span class="chip">High value ≥ {money(HV)}</span>').replace("$", "\\$"), unsafe_allow_html=True)
     st.caption("Edit prompts/policies.md and refresh to change these.")
     st.divider()
     st.markdown("### 💡 Try a question")
@@ -501,7 +504,7 @@ with policy_tab:
         x="mid:Q", text=when("datum.end - datum.start >= 1.5", "label:N", alt.value("")))
     show(clean(bars + words, 70))
     with st.expander("📄 Full policy text", expanded=True):
-        st.markdown(agent.get_store_policies()["policies"])
+        st.markdown(agent.get_store_policies()["policies"].replace("$", "\\$"))
 
 
 # ---------- Tab: Ask the agent ----------
@@ -536,8 +539,9 @@ def tool_data(name, result):
     elif name == "get_checkout":
         st.json(result, expanded=False)
     elif name == "calculate_profit":
-        st.caption(f"Cart {result['cart_id']} · value {money(result['cart_value'])} · Day {result['evaluation_day']} "
+        st.caption((f"Cart {result['cart_id']} · value {money(result['cart_value'])} · Day {result['evaluation_day']} "
                    f"({result['contact_stage']}) · incentive cap {money(result['incentive_cap'] or 0)}")
+                   .replace("$", "\\$"))
         table(pd.DataFrame(result["results"]))
     elif name == "summarize_all_carts":
         groups = [k for k in result if k.startswith("by_")]
@@ -578,11 +582,14 @@ def tool_data(name, result):
                          alt.Tooltip("points:Q", format="+.1f"), alt.Tooltip("sessions:Q", format=",")]),
                 16 * len(df) + 30))
     elif name == "plan_incentive_budget":
-        st.caption(f"Budget {money(result['budget'])} · spent if all recovered {money(result['spent_if_all_recovered'])} "
+        # st.caption() renders markdown too, so two dollar amounts in one
+        # string pair up as LaTeX math unless escaped.
+        st.caption((f"Budget {money(result['budget'])} · spent if all recovered {money(result['spent_if_all_recovered'])} "
                    f"· {result['carts_chosen']} of {result['carts_eligible_for_an_incentive']:,} eligible carts")
+                   .replace("$", "\\$"))
         table(pd.DataFrame(result["plan"]))
     elif name == "get_store_policies":
-        st.markdown(result["policies"])
+        st.markdown(result["policies"].replace("$", "\\$"))
 
 
 def final_action(c, suggested):
@@ -672,8 +679,11 @@ def ask(question):
 
 
 def show_turn(turn):
+    # st.markdown() treats text between two "$" characters as LaTeX/MathJax
+    # math; the agent's answers and reviews are full of dollar amounts, so
+    # every dynamic string rendered here needs its literal "$" escaped first.
     with st.chat_message("user"):
-        st.markdown(turn["question"])
+        st.markdown(turn["question"].replace("$", "\\$"))
     with st.chat_message("assistant", avatar="🛒"):
         if turn.get("error"):
             st.error(turn["error"])
@@ -681,13 +691,13 @@ def show_turn(turn):
         used = list(dict.fromkeys(name for name, _, _ in turn["data"]))
         if used:
             st.markdown("".join(f'<span class="chip">🔧 {n}</span>' for n in used), unsafe_allow_html=True)
-        st.markdown(turn["answer"])
+        st.markdown(turn["answer"].replace("$", "\\$"))
         review = next((a for n, a, r in turn["data"] if n == "submit_review" and isinstance(r, dict) and "report" in r),
                       None)
         if review:
             review_charts(review)
             with st.expander("📄 Full review table, policy checks and alternatives"):
-                st.markdown(turn["full_review"].split("## Full table", 1)[-1])
+                st.markdown(turn["full_review"].split("## Full table", 1)[-1].replace("$", "\\$"))
         shown = set()
         for name, _, result in turn["data"]:
             if name in TITLES and name not in shown:

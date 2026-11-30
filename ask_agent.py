@@ -121,14 +121,16 @@ def show_tool(name, args, result, turn):
     elif name == "analyze_abandonment":
         show_patterns(result)
     elif name == "plan_incentive_budget":
-        st.caption(f"Budget ${result['budget']:,.2f} · spent if all recovered ${result['spent_if_all_recovered']:,.2f} · "
+        # st.caption()/st.markdown() render markdown, so text with two or
+        # more dollar amounts pairs up as LaTeX math unless escaped.
+        st.caption((f"Budget ${result['budget']:,.2f} · spent if all recovered ${result['spent_if_all_recovered']:,.2f} · "
                    f"{result['carts_chosen']} of {result['carts_eligible_for_an_incentive']:,} eligible carts · "
-                   f"judged at Day {result['evaluated_at_day']}. {result['note']}")
+                   f"judged at Day {result['evaluated_at_day']}. {result['note']}").replace("$", "\\$"))
         _table(result["plan"])
     elif name == "get_store_policies":
-        st.markdown(result["policies"])
+        st.markdown(result["policies"].replace("$", "\\$"))
     elif name == "submit_review" and turn.get("full_review"):
-        st.markdown(turn["full_review"].split("## Full table", 1)[-1])
+        st.markdown(turn["full_review"].split("## Full table", 1)[-1].replace("$", "\\$"))
 
 
 TITLES = {"list_abandoned_checkouts": "Carts found", "get_review_rows": "Carts reviewed",
@@ -143,12 +145,12 @@ OPEN_BY_DEFAULT = {"summarize_all_carts", "compare_datasets", "analyze_abandonme
 
 def show_turn(turn):
     with st.chat_message("user"):
-        st.markdown(turn["question"])
+        st.markdown(turn["question"].replace("$", "\\$"))
     with st.chat_message("assistant"):
         if turn.get("error"):
             st.error(turn["error"])
             return
-        st.markdown(turn["answer"])
+        st.markdown(turn["answer"].replace("$", "\\$"))
         shown = set()
         for name, args, result in turn["data"]:
             if name not in TITLES or name == "submit_recommendations":

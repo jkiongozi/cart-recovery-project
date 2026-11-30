@@ -198,12 +198,12 @@ def ask(question):
 
 def show_turn(turn):
     with st.chat_message("user"):
-        st.markdown(turn["question"])
+        st.markdown(turn["question"].replace("$", "\\$"))
     with st.chat_message("assistant", avatar="🧪"):
         if turn.get("error"):
             st.error(turn["error"])
             return
-        st.markdown(turn["answer"])
+        st.markdown(turn["answer"].replace("$", "\\$"))
         for name, args, result in turn["data"]:
             if isinstance(result, dict) and "error" in result:
                 continue
@@ -300,7 +300,7 @@ with results_tab:
         if os.path.exists(os.path.join(agent2.DATA_DIR, "agent2_latest_recommendations.md")):
             with st.expander("💡 Latest store-wide ideas from agent 2"):
                 with open(os.path.join(agent2.DATA_DIR, "agent2_latest_recommendations.md"), encoding="utf-8") as f:
-                    st.markdown(f.read())
+                    st.markdown(f.read().replace("$", "\\$"))
 
 with compare_tab:
     df2 = load_results()

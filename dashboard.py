@@ -198,19 +198,27 @@ else:
                        file_name="abandoned_carts.csv", mime="text/csv")
 
 # ---------- Agent recommendations ----------
+# st.markdown() treats text between two "$" characters as LaTeX/MathJax math.
+# The AI's review text has several dollar amounts per cart (profit, incentive
+# cap, etc.), so without escaping, everything between the first and second
+# "$" in a paragraph gets swallowed into a math span -- spaces stripped,
+# rendered in italic serif font instead of the plain text it actually is.
+def _render_markdown_file(path):
+    with open(path, encoding="utf-8") as f:
+        st.markdown(f.read().replace("$", "\\$"))
+
+
 st.subheader("🤖 Latest AI review")
 review_path = os.path.join(DATA_DIR, "latest_review.md")
 if os.path.exists(review_path):
-    with open(review_path, encoding="utf-8") as f:
-        st.markdown(f.read())
+    _render_markdown_file(review_path)
 else:
     st.info("No AI review yet. Run `python agent.py` and ask: Review my 5 highest-value carts")
 
 st.subheader("💡 AI recommendations to reduce abandonment")
 strategy_path = os.path.join(DATA_DIR, "latest_recommendations.md")
 if os.path.exists(strategy_path):
-    with open(strategy_path, encoding="utf-8") as f:
-        st.markdown(f.read())
+    _render_markdown_file(strategy_path)
 else:
     st.info("No recommendations yet. Run `python agent.py` and ask: How can I reduce cart abandonment?")
 
