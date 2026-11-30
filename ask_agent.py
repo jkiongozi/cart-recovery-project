@@ -111,9 +111,9 @@ def show_tool(name, args, result, turn):
         _table(result["rows"])
     elif name == "get_checkout":
         _table([result])
-    elif name == "calculate_profit":
-        st.caption(f"Cart {result['cart_id']} · value ${result['cart_value']:,.2f}")
-        _table(result["results"])
+    elif name == "check_strategy":
+        st.caption(f"Cart {result['cart_id']} · plan after checks: {result['plan_after_checks']}")
+        _table(result["messages_kept"] or [{"day": "-", "purpose": "No contact"}])
     elif name == "summarize_all_carts":
         show_summary(result)
     elif name == "compare_datasets":
@@ -123,7 +123,7 @@ def show_tool(name, args, result, turn):
     elif name == "plan_incentive_budget":
         st.caption(f"Budget ${result['budget']:,.2f} · spent if all recovered ${result['spent_if_all_recovered']:,.2f} · "
                    f"{result['carts_chosen']} of {result['carts_eligible_for_an_incentive']:,} eligible carts · "
-                   f"judged at Day {result['evaluated_at_day']}. {result['note']}")
+                   f"{result['note']}")
         _table(result["plan"])
     elif name == "get_store_policies":
         st.markdown(result["policies"])
@@ -132,7 +132,7 @@ def show_tool(name, args, result, turn):
 
 
 TITLES = {"list_abandoned_checkouts": "Carts found", "get_review_rows": "Carts reviewed",
-          "get_checkout": "Cart details", "calculate_profit": "Profit by action",
+          "get_checkout": "Cart details", "check_strategy": "Policy check of the plan",
           "summarize_all_carts": "Summary of all open carts", "compare_datasets": "2016-17 vs. 2020-21",
           "analyze_abandonment": "Abandonment by group", "get_store_policies": "Store policies used",
           "plan_incentive_budget": "Incentive budget plan",
@@ -153,7 +153,7 @@ def show_turn(turn):
         for name, args, result in turn["data"]:
             if name not in TITLES or name == "submit_recommendations":
                 continue
-            if name == "calculate_profit" and name in shown:   # one profit table is enough
+            if name == "check_strategy" and name in shown:   # one profit table is enough
                 continue
             shown.add(name)
             with st.expander(f"📊 Data: {TITLES[name]}", expanded=name in OPEN_BY_DEFAULT):

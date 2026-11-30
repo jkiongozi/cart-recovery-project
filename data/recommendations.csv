@@ -19,3 +19,10 @@ timestamp,cart_id,recommended_action,reason,confidence,expected_profit,status
 2026-11-19T22:59:28.895498+00:00,UA-33576,Reminder email,A checkout-completion reminder is valid and expected to encourage the customer to finalize their purchase.,Low,,Requires Human Approval
 2026-11-19T22:59:28.906285+00:00,UA-33577,Reminder email,A reminder email is suitable as the customer can be contacted and it's a first reminder.,Low,,Requires Human Approval
 2026-11-19T22:59:28.915915+00:00,UA-33579,Reminder email,A reminder email is the only option at this stage since it's a first reminder.,Low,,Requires Human Approval
+2026-11-30T05:38:46.407945+00:00,UA-09912,"Message, no incentive",Send a cart reminder email on Day 1 without any financial incentive.,Medium,,Requires Human Approval
+2026-11-30T05:38:46.412825+00:00,UA-15598,"Message, no incentive",Send a cart reminder email on Day 1.,Medium,,Requires Human Approval
+2026-11-30T05:38:46.444436+00:00,UA-16971,Message + free shipping,"Send a cart reminder on Day 1, and consider a follow-up on Day 3 offering free shipping.",Medium,,Requires Human Approval
+2026-11-30T05:38:46.494477+00:00,UA-27286,Message + free shipping,Send a reminder on Day 1 with a follow-up on Day 3 offering free shipping.,Medium,,Requires Human Approval
+2026-11-30T05:45:52.399847+00:00,UA-23954,Message + 5% discount,Send a checkout-completion message on Day 1; follow up with a 5% discount on Day 3 to encourage purchase completion.,Medium,,Requires Human Approval
+2026-11-30T05:45:52.404250+00:00,UA-03399,Message + 5% discount,Send a checkout-completion message on Day 1; follow up with a 5% discount on Day 3 to encourage purchase completion.,Medium,,Requires Human Approval
+2026-11-30T05:45:52.410277+00:00,UA-12754,Message + 5% discount,Send a checkout-completion message on Day 1; follow up with a 5% discount on Day 3 to encourage purchase completion.,Medium,,Requires Human Approval

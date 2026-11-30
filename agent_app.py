@@ -20,10 +20,9 @@ SEQ = ["#1B1F3A", "#2A2A5E", "#3D3A86", "#5549B0", "#6F5FD6", "#8B7BFF", "#B4A9F
 INTENT = {"Low": "#4A4290", "Medium": "#7566E8", "High": "#B4A9FF"}
 GREY, GREY_DARK = "#7C8499", "#465066"
 BG = "#0A0D14"   # page background, used for marker outlines
-STAGE_COLOURS = {"not yet eligible": GREY, "first reminder": BLUE, "second contact": ORANGE,
-                 "campaign closed": GREY_DARK}
-ACTION_COLOURS = {"Reminder email": BLUE, "Free shipping": ORANGE, "5% discount": AQUA,
-                  "Escalate for human review": AMBER, "No action": GREY, "Blocked by policy": GREY_DARK}
+STAGE_COLOURS = {"not yet eligible": GREY, "contact window open": BLUE, "window closed": GREY_DARK}
+ACTION_COLOURS = {"Message, no incentive": BLUE, "Message + free shipping": ORANGE, "Message + 5% discount": AQUA,
+                  "Human review": AMBER, "No contact": GREY}
 VALUE_BANDS = ["under $10", "$10–25", "$25–50", "$50–HV", "HV–$250", "$250–500", "$500+"]
 INTENT_BINS = ["0–19", "20–39", "40–59", "60–79", "80–100"]
 
@@ -189,11 +188,10 @@ def intent_bin(s):
 @st.cache_data(show_spinner="Working out the policy facts for every cart...")
 def cart_table(policy_stamp):
     pol = agent._policy_numbers()
-    day5 = int(pol["second_reminder_day"] or 5)
     rows = []
     for c in agent.CHECKOUTS:
         v = agent.safe_view(c)
-        fits = [a for a in agent.INCENTIVES if agent._why_not(c, a, day5, pol) is None]
+        fits = [a for _, a in agent.incentive_options(c)]
         rows.append({
             "cart_id": v["cart_id"], "date": v["session_date"], "cart_value": v["cart_value"],
             "high_value": v["high_value"], "intent_score": v["intent_score"], "intent_band": v["intent_band"],
@@ -201,7 +199,7 @@ def cart_table(policy_stamp):
             "device": v["device"], "contact_stage": v["contact_stage"], "reminder_focus": v["reminder_focus"],
             "incentive_cap": v["incentive_cap"],
             "incentive_at_day5": ("5% discount" if "5% discount" in fits else
-                                  "Free shipping" if "Free shipping" in fits else "Reminder only"),
+                                  "Free shipping" if "Free shipping" in fits else "No incentive"),
         })
     df = pd.DataFrame(rows)
     df["value_band"] = df["cart_value"].map(value_band)
@@ -227,8 +225,8 @@ kpi(k[1], "Value at risk", money(carts["cart_value"].sum()), f"average {money(ag
 kpi(k[2], "High-value carts", f"{int(carts['high_value'].sum()):,}", f"{money(HV)} or more · top 10%", ORANGE)
 kpi(k[3], "High purchase intent", f"{int((carts['intent_band'] == 'High').sum()):,}", "score 60+ · follow up first",
     INTENT["High"])
-kpi(k[4], "Incentive fits the cap", f"{int((carts['incentive_at_day5'] != 'Reminder only').sum()):,}",
-    f"at Day {int(pol['second_reminder_day'] or 5)} · ≤ {pol['incentive_cap_pct'] or 0:g}% of gross profit", AQUA)
+kpi(k[4], "Incentive fits the cap", f"{int((carts['incentive_at_day5'] != 'No incentive').sum()):,}",
+    f"in a second message · ≤ {pol['incentive_cap_pct'] or 0:g}% of gross profit", AQUA)
 st.write("")
 
 # ---------- Sidebar ----------
@@ -237,9 +235,9 @@ with st.sidebar:
     day = pol["evaluation_day"]
     st.markdown(
         f'<span class="chip">Replay: {"data end" if day is None else f"Day {day:g}"}</span>'
-        f'<span class="chip">Day 1 → Day {pol["second_reminder_day"] or 5:g} → closes Day {pol["close_day"] or 7:g}</span>'
+        f'<span class="chip">Up to {pol["max_messages"] or 2:g} messages in {pol["close_day"] or 7:g} days, after {pol["eligibility_hours"] or 24:g}h</span>'
         f'<span class="chip">Cap {pol["incentive_cap_pct"] or 0:g}% of gross profit</span>'
-        f'<span class="chip">Margin {100 - (pol["product_cost_pct"] or 0):g}%</span>'
+        f'<span class="chip">Margin {pol["margin_pct"] or 0:g}%</span>'
         f'<span class="chip">Free shipping {money(pol["free_shipping_cost"] or 0)}</span>'
         f'<span class="chip">{pol["max_discount_pct"] or 0:g}% discount · returning only</span>'
         f'<span class="chip">High value ≥ {money(HV)}</span>', unsafe_allow_html=True)
@@ -300,10 +298,10 @@ def linked_dashboard(df):
     incentive = base.mark_arc(innerRadius=58, outerRadius=95, cornerRadius=4, padAngle=.02).encode(
         theta=alt.Theta("sum(carts):Q"),
         color=alt.Color("incentive_at_day5:N", title=None,
-                        scale=alt.Scale(domain=["Reminder only", "Free shipping", "5% discount"],
+                        scale=alt.Scale(domain=["No incentive", "Free shipping", "5% discount"],
                                         range=[GREY, BLUE, ORANGE]),
                         legend=alt.Legend(orient="bottom", direction="vertical")),
-        tooltip=[alt.Tooltip("incentive_at_day5:N", title="At the second contact"),
+        tooltip=[alt.Tooltip("incentive_at_day5:N", title="In a second message"),
                  alt.Tooltip("sum(carts):Q", title="Carts", format=","),
                  alt.Tooltip("sum(value):Q", title="Value", format="$,.2f")]
     ).transform_filter(brush).transform_filter(pick).properties(width=230, height=230,
@@ -411,13 +409,13 @@ with insight_tab:
               "intent_band": "Band", "high_value": st.column_config.CheckboxColumn("High value"),
               "reached_checkout": st.column_config.CheckboxColumn("Checkout"),
               "returning_customer": st.column_config.CheckboxColumn("Returning"), "device": "Device",
-              "reminder_focus": "Reminder", "incentive_cap": st.column_config.NumberColumn("Cap", format="$%.2f"),
-              "incentive_at_day5": "At Day 5"})
+              "reminder_focus": "Message focus", "incentive_cap": st.column_config.NumberColumn("Cap", format="$%.2f"),
+              "incentive_at_day5": "Second-message incentive"})
 
 
 # ---------- Tab: Budget planner ----------
 with budget_tab:
-    heading("Spend a limited incentive budget (policy 3.5)",
+    heading("Spend a limited incentive budget (policy 5 demonstration)",
             "Carts eligible for an incentive at the second contact, ranked by intent then value; each gets the cheaper "
             "allowed incentive until the budget runs out. A heuristic, not profit-maximizing.")
     c1, c2 = st.columns([3, 1])
@@ -479,15 +477,14 @@ with budget_tab:
 
 # ---------- Tab: Policies ----------
 with policy_tab:
-    heading("Contact timeline (policy 2.2)", "What each cart may receive, by days since it was left.")
+    heading("Communication window (policy 2)", "The limits the agent decides within, by days since the cart was left.")
     close = float(pol["close_day"] or 7)
-    second = float(pol["second_reminder_day"] or 5)
     timeline = pd.DataFrame([
         {"stage": "not yet eligible", "start": 0.0, "end": (pol["eligibility_hours"] or 24) / 24, "what": "Wait 24 hours"},
-        {"stage": "first reminder", "start": 1.0, "end": second, "what": "Reminder only"},
-        {"stage": "second contact", "start": second, "end": close,
-         "what": "Second reminder, or the cheaper incentive within the cap"},
-        {"stage": "campaign closed", "start": close, "end": close + 2, "what": "No more contact"}])
+        {"stage": "contact window open", "start": (pol["eligibility_hours"] or 24) / 24, "end": close,
+         "what": f"Up to {pol['max_messages'] or 2:g} messages, on days the agent chooses; no incentive in the first; "
+                 "an authorized incentive within the cap in the second"},
+        {"stage": "window closed", "start": close, "end": close + 2, "what": "No more contact"}])
     timeline["label"] = timeline["stage"].str.capitalize()
     timeline["mid"] = (timeline["start"] + timeline["end"]) / 2
     tl = alt.Chart(timeline).encode(y=alt.value(30))
@@ -506,7 +503,7 @@ with policy_tab:
 
 # ---------- Tab: Ask the agent ----------
 TITLES = {"list_abandoned_checkouts": "Carts found", "get_review_rows": "Carts looked at",
-          "get_checkout": "Cart details", "calculate_profit": "Policy checks and profit",
+          "get_checkout": "Cart details", "check_strategy": "Policy check of the plan",
           "summarize_all_carts": "Summary of all open carts", "compare_datasets": "2016-17 vs. 2020-21",
           "analyze_abandonment": "Abandonment by group", "plan_incentive_budget": "Incentive budget plan",
           "get_store_policies": "Policies used"}
@@ -535,10 +532,12 @@ def tool_data(name, result):
         table(pd.DataFrame(rows).drop(columns=list(DROP), errors="ignore"))
     elif name == "get_checkout":
         st.json(result, expanded=False)
-    elif name == "calculate_profit":
-        st.caption(f"Cart {result['cart_id']} · value {money(result['cart_value'])} · Day {result['evaluation_day']} "
-                   f"({result['contact_stage']}) · incentive cap {money(result['incentive_cap'] or 0)}")
-        table(pd.DataFrame(result["results"]))
+    elif name == "check_strategy":
+        st.caption(f"Cart {result['cart_id']} · Day {result['evaluation_day']} ({result['contact_stage']}) · "
+                   f"plan after checks: {result['plan_after_checks']} · incentive cap {money(result['incentive_cap'] or 0)}")
+        table(pd.DataFrame(result["messages_kept"] or [{"day": "-", "purpose": "No contact"}]))
+        for x in result["messages_dropped"] + result["turned_into_proposals"]:
+            st.caption("• " + x)
     elif name == "summarize_all_carts":
         groups = [k for k in result if k.startswith("by_")]
         for row in range(0, len(groups), 4):
@@ -585,12 +584,9 @@ def tool_data(name, result):
         st.markdown(result["policies"])
 
 
-def final_action(c, suggested):
-    """The action after the code's policy checks (blocked suggestions are marked)."""
-    key = agent.canonical_action(suggested)
-    if key in agent.RECOVERY_ACTIONS and agent._why_not(c, key, agent.evaluation_day(c), agent._policy_numbers()):
-        return "Blocked by policy"
-    return key or suggested
+def final_action(j):
+    """The plan's category after the code's policy checks."""
+    return agent.evaluate_decision(j)["record"]["action_category"]
 
 
 def review_charts(review_args):
@@ -600,8 +596,8 @@ def review_charts(review_args):
         if c:
             score, _, _ = agent.intent(c)
             rows.append({"cart_id": c["cart_id"], "cart_value": max(c["cart_value"], 1), "intent_score": score,
-                         "risk": j.get("risk", ""), "suggested": j.get("recommendation", ""),
-                         "action": final_action(c, j.get("recommendation", ""))})
+                         "risk": j.get("risk", ""), "suggested": j.get("strategy", ""),
+                         "action": final_action(j)})
     if not rows:
         return
     df = pd.DataFrame(rows)

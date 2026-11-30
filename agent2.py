@@ -124,27 +124,29 @@ def compare_datasets():
 
 # ---------- After-the-fact policy check (the AI never sees this) ----------
 def policy_check(c, offer, discount_pct, day):
+    """Which of the seven core business policies agent.py would apply to this offer (not enforced here).
+    Agent 2 makes one offer per cart, so the offer counts as the first recovery message."""
     pol = policy_agent._policy_numbers()
     eligible, close = (pol["eligibility_hours"] or 24) / 24, pol["close_day"] or 7
     notes = []
     if offer != "no contact" and day is not None:
         if day < eligible:
-            notes.append(f"2.2: no contact in the first {pol['eligibility_hours'] or 24:g} hours")
+            notes.append(f"Policy 2: no contact in the first {pol['eligibility_hours'] or 24:g} hours")
         elif day >= close:
-            notes.append(f"2.2: the campaign closes on Day {close:g}")
+            notes.append(f"Policy 2: the {close:g}-day communication window has ended")
+    if offer in ("percent discount", "free shipping", "dollar discount", "gift or other incentive"):
+        notes.append("Policy 5: the first recovery message must not include a financial incentive")
     if offer == "percent discount":
         if discount_pct is None or discount_pct > (pol["max_discount_pct"] or 5):
-            notes.append(f"2.3: the most allowed is a {pol['max_discount_pct'] or 5:g}% discount")
+            notes.append(f"Policy 5: the most allowed is a {pol['max_discount_pct'] or 5:g}% discount")
         if c.get("previous_orders", 0) == 0:
-            notes.append("2.3: first-time buyers get no discount")
-    if offer in ("percent discount", "free shipping") and day is not None and day < (pol["second_reminder_day"] or 5):
-        notes.append(f"2.5: incentives only from the second contact (Day {pol['second_reminder_day'] or 5:g})")
+            notes.append("Policy 3: the 5% discount is only for returning customers")
     cost = offer_cost(c, offer, discount_pct)
     _, cap = policy_agent.incentive_cap(c)
     if cost and cap is not None and cost > cap:
-        notes.append(f"2.5: costs ${cost:,.2f}, above the ${cap:,.2f} cap")
+        notes.append(f"Policy 5: costs ${cost:,.2f}, above the ${cap:,.2f} cap")
     if offer in ("dollar discount", "gift or other incentive"):
-        notes.append("not one of the store's actions")
+        notes.append("Policy 5: not an authorized incentive (a proposal for management at most)")
     return "Allowed" if not notes else "Breaks " + "; ".join(notes)
 
 
@@ -162,16 +164,29 @@ def _cell(x):
 
 # ---------- Finishing tools ----------
 LAST_REVIEW = LAST_STRATEGY = None
+LAST_ROWS = []   # every cart decided in the current answer (several submit_review calls are combined)
+
+
+def _number(x):
+    """A number the AI may have written as text ('2', 'Day 2', '10%'). Anything else is None."""
+    if isinstance(x, bool) or x is None:
+        return None
+    if isinstance(x, (int, float)):
+        return float(x)
+    import re
+    m = re.search(r"\d+(?:\.\d+)?", str(x))
+    return float(m.group()) if m else None
 
 
 def submit_review(carts, notes=""):
-    global LAST_REVIEW
+    global LAST_REVIEW, LAST_ROWS
     rows, broke, total, cost_total = [], 0, 0.0, 0.0
     for j in carts:
         c = BY_ID.get(str(j.get("cart_id")))
         if not c:
             continue
         offer = j.get("offer_type", "other")
+        j = {**j, "discount_percent": _number(j.get("discount_percent")), "send_on_day": _number(j.get("send_on_day"))}
         pct = j.get("discount_percent")
         day = j.get("send_on_day")
         check = policy_check(c, offer, pct, day)
@@ -198,8 +213,10 @@ def submit_review(carts, notes=""):
               f"- {broke} of {len(rows)} choices would break the store policies used by agent.py.",
               *([f"- AI's note: {_cell(notes)}"] if notes else []),
               "- Nothing was sent. The policy check was added by Python after the AI decided; the AI never saw it."]
-    LAST_REVIEW = "\n".join(lines)
-    return {"report": LAST_REVIEW}
+    report = "\n".join(lines)
+    LAST_ROWS = LAST_ROWS + rows
+    LAST_REVIEW = f"{LAST_REVIEW}\n\n---\n\n{report}" if LAST_REVIEW else report   # keep every batch
+    return {"report": report}
 
 
 def _save_csv(cart_id, j, cost, check):
@@ -301,22 +318,29 @@ TOOLS = [
 
 
 # ---------- Talking to OpenAI and the loop ----------
-def call_openai(messages):
+def call_openai(messages, force_tool=None):
     resp = requests.post(OPENAI_URL, headers={"Authorization": f"Bearer {OPENAI_API_KEY}",
                                               "Content-Type": "application/json"},
-                         json={"model": MODEL, "messages": messages, "tools": TOOLS}, timeout=120)
+                         json={"model": MODEL, "messages": messages, "tools": TOOLS,
+                               **({"tool_choice": {"type": "function", "function": {"name": force_tool}}}
+                                  if force_tool else {})}, timeout=120)
     if resp.status_code != 200:
         raise RuntimeError(f"OpenAI error {resp.status_code}: {resp.text[:300]}")
     return resp.json()["choices"][0]["message"]
 
 
-def run_agent(messages, max_steps=25):
+def run_agent(messages, max_steps=25, force_first=None):
+    global LAST_REVIEW, LAST_STRATEGY, LAST_ROWS
+    LAST_REVIEW = LAST_STRATEGY = None
+    LAST_ROWS = []
+    force = force_first
     for _ in range(max_steps):
-        msg = call_openai(messages)
+        msg = call_openai(messages, force) if force else call_openai(messages)
+        force = None
         messages.append({k: v for k, v in msg.items() if v is not None})
         if not msg.get("tool_calls"):
             return msg.get("content") or ""
-        report = None
+        reports = []
         for call in msg["tool_calls"]:
             name = call["function"]["name"]
             try:
@@ -327,9 +351,9 @@ def run_agent(messages, max_steps=25):
                 result = {"error": str(e)}
             messages.append({"role": "tool", "tool_call_id": call["id"], "content": json.dumps(result, default=str)})
             if isinstance(result, dict) and "report" in result:
-                report = result["report"]
-        if report:
-            return report
+                reports.append(result["report"])
+        if reports:
+            return "\n\n---\n\n".join(reports)
     return "I stopped after too many steps. Try a narrower request."
 
 

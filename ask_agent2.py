@@ -101,12 +101,12 @@ def policy_donut(df):
 
 def rules_bar(df):
     broken = (df["policy_check"].fillna("").str.removeprefix("Breaks ").str.split("; ").explode())
-    broken = broken[broken.str.match(r"^\d\.\d|^not one")]
+    broken = broken[broken.str.match(r"^Policy \d")]
     if broken.empty:
         return None
-    rules = broken.str.extract(r"^(\d\.\d|not one of the store's actions)")[0].fillna("other")
-    names = {"2.2": "2.2 Timing", "2.3": "2.3 Customer type / discount size", "2.5": "2.5 Recovery cost",
-             "not one of the store's actions": "Not a store action"}
+    rules = broken.str.extract(r"^(Policy \d)")[0].fillna("other")
+    names = {"Policy 2": "Policy 2 Timing and communication", "Policy 3": "Policy 3 Discount eligibility",
+             "Policy 5": "Policy 5 Cost and incentive limits"}
     counts = rules.map(lambda r: names.get(r, r)).value_counts().rename_axis("rule").reset_index(name="times")
     return alt.Chart(counts).mark_bar(cornerRadiusTopRight=6, cornerRadiusBottomRight=6, size=22, color=CORAL).encode(
         y=alt.Y("rule:N", title=None, sort="-x"), x=alt.X("times:Q", title="Times broken"),
